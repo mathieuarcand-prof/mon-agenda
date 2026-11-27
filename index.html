@@ -3,15 +3,33 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mon Agenda 100% GitHub</title>
+  <title>Mon Agenda & Liste</title>
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 15px; background: #f3f4f6; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 15px; background: #f3f4f6; color: #1f2937; }
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
     button { background: #111827; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    button:hover { opacity: 0.9; }
     button.secondary { background: #4b5563; }
     #status { font-size: 0.85rem; color: #059669; font-weight: 500; }
-    #calendar { background: white; padding: 12px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+
+    /* Mise en page côte à côte sur ordinateur, empilée sur mobile */
+    .main-layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+    @media (max-width: 900px) {
+      .main-layout { grid-template-columns: 1fr; }
+    }
+
+    .card { background: white; padding: 14px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+
+    /* Styles de la liste de choses à faire */
+    .todo-header { margin-top: 0; margin-bottom: 12px; font-size: 1.15rem; }
+    .todo-input-group { display: flex; gap: 8px; margin-bottom: 14px; }
+    .todo-input-group input { flex: 1; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+    .todo-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+    .todo-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: #f9fafb; border-radius: 6px; border: 1px solid #e5e7eb; gap: 8px; }
+    .todo-item label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; word-break: break-word; }
+    .todo-item.done span { text-decoration: line-through; color: #9ca3af; }
+    .delete-task { background: transparent; color: #ef4444; padding: 2px 6px; font-size: 1.1rem; }
   </style>
 </head>
 <body>
@@ -22,26 +40,44 @@
       <span id="status">Prêt</span>
     </div>
     <div>
-      <button class="secondary" onclick="loadEventsFromGitHub()">Actualiser</button>
+      <button class="secondary" onclick="loadAllFromGitHub()">Actualiser</button>
       <button onclick="configureToken()">Clé GitHub</button>
     </div>
   </header>
 
-  <div id="calendar"></div>
+  <div class="main-layout">
+    <!-- Colonne 1 : Calendrier -->
+    <div class="card">
+      <div id="calendar"></div>
+    </div>
+
+    <!-- Colonne 2 : Liste de choses à faire -->
+    <div class="card">
+      <h3 class="todo-header">Choses à faire / Notes</h3>
+      <form class="todo-input-group" onsubmit="addTask(event)">
+        <input type="text" id="new-task-input" placeholder="Ajouter un élément..." required>
+        <button type="submit">+</button>
+      </form>
+      <ul id="todo-list" class="todo-list"></ul>
+    </div>
+  </div>
 
   <script>
     // --- CONFIGURATION À PERSONNALISER ---
-    const GITHUB_USER = 'mathieuarcand-prof';
+    const GITHUB_USER = 'VOTRE_PSEUDO_GITHUB';
     const REPO_NAME = 'mon-agenda';
-    const FILE_PATH = 'events.json';
     // -------------------------------------
 
-    const API_URL = `https://api.github.com/repos/${GITHUB_USER}/${REPO_NAME}/contents/${FILE_PATH}`;
+    const EVENTS_URL = `https://api.github.com/repos/${GITHUB_USER}/${REPO_NAME}/contents/events.json`;
+    const TASKS_URL = `https://api.github.com/repos/${GITHUB_USER}/${REPO_NAME}/contents/tasks.json`;
+
     let calendar;
     let currentEvents = [];
-    let currentFileSha = ''; // Indispensable pour que GitHub accepte une mise à jour
+    let eventsSha = '';
 
-    // Gestion du jeton stocké localement sur l'appareil
+    let currentTasks = [];
+    let tasksSha = '';
+
     function getToken() {
       return localStorage.getItem('gh_agenda_token');
     }
@@ -50,7 +86,7 @@
       const token = prompt('Collez votre jeton GitHub (github_pat_...) :');
       if (token && token.trim() !== '') {
         localStorage.setItem('gh_agenda_token', token.trim());
-        loadEventsFromGitHub();
+        loadAllFromGitHub();
       }
     }
 
@@ -60,7 +96,6 @@
       el.style.color = isError ? '#dc2626' : '#059669';
     }
 
-    // Fonctions d'encodage/décodage Base64 compatibles avec les accents (UTF-8)
     function decodeBase64(str) {
       return decodeURIComponent(escape(atob(str)));
     }
@@ -68,8 +103,8 @@
       return btoa(unescape(encodeURIComponent(str)));
     }
 
-    // 1. Lire events.json depuis GitHub
-    async function loadEventsFromGitHub() {
+    // --- CHARGEMENT GLOBAL (AGENDA + TÂCHES) ---
+    async function loadAllFromGitHub() {
       const token = getToken();
       if (!token) {
         setStatus('Veuillez entrer votre clé GitHub en haut à droite.', true);
@@ -78,39 +113,42 @@
 
       setStatus('Synchronisation...');
       try {
-        // Le paramètre ?t= évite que le navigateur affiche une ancienne version en cache
-        const response = await fetch(`${API_URL}?t=${Date.now()}`, {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Accept': 'application/vnd.github+json'
-          }
-        });
+        const headers = {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json'
+        };
 
-        if (!response.ok) throw new Error('Erreur de lecture GitHub');
-
-        const data = await response.json();
-        currentFileSha = data.sha; // Sauvegarde de l'empreinte actuelle du fichier
-        const content = decodeBase64(data.content);
-        currentEvents = JSON.parse(content);
-
+        // 1. Charger les événements
+        const resEvents = await fetch(`${EVENTS_URL}?t=${Date.now()}`, { headers });
+        if (!resEvents.ok) throw new Error('Erreur lecture events.json');
+        const dataEvents = await resEvents.json();
+        eventsSha = dataEvents.sha;
+        currentEvents = JSON.parse(decodeBase64(dataEvents.content));
         calendar.removeAllEvents();
         calendar.addEventSource(currentEvents);
+
+        // 2. Charger les tâches
+        const resTasks = await fetch(`${TASKS_URL}?t=${Date.now()}`, { headers });
+        if (!resTasks.ok) throw new Error('Erreur lecture tasks.json (vérifiez que le fichier existe)');
+        const dataTasks = await resTasks.json();
+        tasksSha = dataTasks.sha;
+        currentTasks = JSON.parse(decodeBase64(dataTasks.content));
+        renderTasks();
+
         setStatus('Synchronisé avec GitHub');
       } catch (err) {
         console.error(err);
-        setStatus('Erreur de connexion (vérifiez votre clé ou le nom du dépôt)', true);
+        setStatus(err.message || 'Erreur de connexion', true);
       }
     }
 
-    // 2. Sauvegarder events.json sur GitHub (crée un commit)
+    // --- SAUVEGARDE ÉVÉNEMENTS ---
     async function saveEventsToGitHub(commitMessage) {
       const token = getToken();
       if (!token) return;
-
-      setStatus('Enregistrement sur GitHub...');
+      setStatus('Enregistrement...');
       try {
-        const updatedContent = encodeBase64(JSON.stringify(currentEvents, null, 2));
-        const response = await fetch(API_URL, {
+        const response = await fetch(EVENTS_URL, {
           method: 'PUT',
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -119,23 +157,99 @@
           },
           body: JSON.stringify({
             message: commitMessage,
-            content: updatedContent,
-            sha: currentFileSha // Preuve que l'on modifie bien la dernière version
+            content: encodeBase64(JSON.stringify(currentEvents, null, 2)),
+            sha: eventsSha
           })
         });
-
-        if (!response.ok) throw new Error('Conflit ou erreur lors de la sauvegarde');
-
+        if (!response.ok) throw new Error('Erreur sauvegarde agenda');
         const data = await response.json();
-        currentFileSha = data.content.sha; // Mise à jour du SHA pour la prochaine modification
+        eventsSha = data.content.sha;
         setStatus('Sauvegardé !');
       } catch (err) {
-        console.error(err);
-        setStatus('Échec de la sauvegarde. Cliquez sur Actualiser.', true);
+        setStatus('Échec sauvegarde. Cliquez sur Actualiser.', true);
       }
     }
 
-    // Initialisation du calendrier
+    // --- GESTION & SAUVEGARDE DES TÂCHES ---
+    function renderTasks() {
+      const listEl = document.getElementById('todo-list');
+      listEl.innerHTML = '';
+      currentTasks.forEach(task => {
+        const li = document.createElement('li');
+        li.className = `todo-item ${task.done ? 'done' : ''}`;
+        li.innerHTML = `
+          <label>
+            <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask('${task.id}')">
+            <span>${escapeHtml(task.text)}</span>
+          </label>
+          <button class="delete-task" onclick="deleteTask('${task.id}')" title="Supprimer">×</button>
+        `;
+        listEl.appendChild(li);
+      });
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.innerText = text;
+      return div.innerHTML;
+    }
+
+    async function addTask(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-task-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      currentTasks.push({ id: Date.now().toString(), text: text, done: false });
+      input.value = '';
+      renderTasks();
+      await saveTasksToGitHub(`Ajout tâche : ${text}`);
+    }
+
+    async function toggleTask(id) {
+      const task = currentTasks.find(t => t.id === id);
+      if (task) {
+        task.done = !task.done;
+        renderTasks();
+        await saveTasksToGitHub(`Mise à jour tâche : ${task.text}`);
+      }
+    }
+
+    async function deleteTask(id) {
+      const task = currentTasks.find(t => t.id === id);
+      currentTasks = currentTasks.filter(t => t.id !== id);
+      renderTasks();
+      await saveTasksToGitHub(`Suppression tâche : ${task ? task.text : ''}`);
+    }
+
+    async function saveTasksToGitHub(commitMessage) {
+      const token = getToken();
+      if (!token) return;
+      setStatus('Enregistrement de la liste...');
+      try {
+        const response = await fetch(TASKS_URL, {
+          method: 'PUT',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            message: commitMessage,
+            content: encodeBase64(JSON.stringify(currentTasks, null, 2)),
+            sha: tasksSha
+          })
+        });
+        if (!response.ok) throw new Error('Erreur sauvegarde liste');
+        const data = await response.json();
+        tasksSha = data.content.sha;
+        setStatus('Sauvegardé !');
+      } catch (err) {
+        setStatus('Échec sauvegarde liste. Cliquez sur Actualiser.', true);
+      }
+    }
+
+    // --- INITIALISATION CALENDRIER ---
     document.addEventListener('DOMContentLoaded', () => {
       const calendarEl = document.getElementById('calendar');
       calendar = new FullCalendar.Calendar(calendarEl, {
@@ -148,8 +262,6 @@
           center: 'title',
           right: 'dayGridMonth,timeGridWeek,timeGridDay'
         },
-
-        // Ajouter un événement
         select: async (info) => {
           const title = prompt('Titre de l’événement :');
           if (title) {
@@ -166,8 +278,6 @@
           }
           calendar.unselect();
         },
-
-        // Déplacer un événement
         eventDrop: async (info) => {
           const ev = currentEvents.find(e => e.id === info.event.id);
           if (ev) {
@@ -177,8 +287,6 @@
             await saveEventsToGitHub(`Déplacement : ${ev.title}`);
           }
         },
-
-        // Redimensionner un événement
         eventResize: async (info) => {
           const ev = currentEvents.find(e => e.id === info.event.id);
           if (ev) {
@@ -187,8 +295,6 @@
             await saveEventsToGitHub(`Modification durée : ${ev.title}`);
           }
         },
-
-        // Supprimer un événement
         eventClick: async (info) => {
           if (confirm(`Supprimer "${info.event.title}" ?`)) {
             currentEvents = currentEvents.filter(e => e.id !== info.event.id);
@@ -199,7 +305,7 @@
       });
 
       calendar.render();
-      loadEventsFromGitHub();
+      loadAllFromGitHub();
     });
   </script>
 </body>
