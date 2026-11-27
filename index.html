@@ -3,37 +3,46 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mon Agenda & Liste</title>
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3652/3652191.png">
-  <title>Mon Agenda & Liste</title>
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 15px; background: #f3f4f6; color: #1f2937; }
     header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
-    button { background: #111827; color: white; border: none; padding: 8px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
-    button:hover { opacity: 0.9; }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { background: #111827; color: white; border: none; padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem; }
+    button.primary { background: #2563eb; }
     button.secondary { background: #4b5563; }
-    #status { font-size: 0.85rem; color: #059669; font-weight: 500; }
+    #status { font-size: 0.85rem; color: #059669; font-weight: 500; display: block; margin-top: 2px; }
 
-    /* Mise en page côte à côte sur ordinateur, empilée sur mobile */
     .main-layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
-    @media (max-width: 900px) {
-      .main-layout { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 900px) { .main-layout { grid-template-columns: 1fr; } }
 
     .card { background: white; padding: 14px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 
-    /* Styles de la liste de choses à faire */
+    /* Fenêtre d'ajout rapide pour mobile */
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; padding: 15px; }
+    .modal-overlay.open { display: flex; }
+    .modal-box { background: white; width: 100%; max-width: 380px; padding: 20px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+    .modal-box h3 { margin-top: 0; }
+    .form-group { margin-bottom: 12px; }
+    .form-group label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; }
+    .form-group input { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 1rem; box-sizing: border-box; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
+    /* Liste de tâches */
     .todo-header { margin-top: 0; margin-bottom: 12px; font-size: 1.15rem; }
     .todo-input-group { display: flex; gap: 8px; margin-bottom: 14px; }
-    .todo-input-group input { flex: 1; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+    .todo-input-group input { flex: 1; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 1rem; }
     .todo-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-    .todo-item { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: #f9fafb; border-radius: 6px; border: 1px solid #e5e7eb; gap: 8px; }
-    .todo-item label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; word-break: break-word; }
+    .todo-item { display: flex; align-items: center; justify-content: space-between; padding: 10px; background: #f9fafb; border-radius: 6px; border: 1px solid #e5e7eb; gap: 8px; }
+    .todo-item label { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; word-break: break-word; font-size: 1rem; }
+    .todo-item input[type="checkbox"] { width: 18px; height: 18px; }
     .todo-item.done span { text-decoration: line-through; color: #9ca3af; }
-    .delete-task { background: transparent; color: #ef4444; padding: 2px 6px; font-size: 1.1rem; }
+    .delete-task { background: transparent; color: #ef4444; padding: 4px 8px; font-size: 1.2rem; }
   </style>
 </head>
 <body>
@@ -43,19 +52,18 @@
       <h2 style="margin:0;">Mon Agenda</h2>
       <span id="status">Prêt</span>
     </div>
-    <div>
+    <div class="header-actions">
+      <button class="primary" onclick="openEventModal()">+ Rendez-vous</button>
       <button class="secondary" onclick="loadAllFromGitHub()">Actualiser</button>
       <button onclick="configureToken()">Clé GitHub</button>
     </div>
   </header>
 
   <div class="main-layout">
-    <!-- Colonne 1 : Calendrier -->
     <div class="card">
       <div id="calendar"></div>
     </div>
 
-    <!-- Colonne 2 : Liste de choses à faire -->
     <div class="card">
       <h3 class="todo-header">Choses à faire / Notes</h3>
       <form class="todo-input-group" onsubmit="addTask(event)">
@@ -63,6 +71,37 @@
         <button type="submit">+</button>
       </form>
       <ul id="todo-list" class="todo-list"></ul>
+    </div>
+  </div>
+
+  <!-- Formulaire mobile pour ajouter un rendez-vous -->
+  <div id="event-modal" class="modal-overlay">
+    <div class="modal-box">
+      <h3>Nouveau rendez-vous</h3>
+      <form onsubmit="submitNewEvent(event)">
+        <div class="form-group">
+          <label>Titre</label>
+          <input type="text" id="ev-title" placeholder="Ex. Dentiste" required>
+        </div>
+        <div class="form-group">
+          <label>Date</label>
+          <input type="date" id="ev-date" required>
+        </div>
+        <div class="form-group" style="display:flex; gap:10px;">
+          <div style="flex:1;">
+            <label>Début</label>
+            <input type="time" id="ev-start" value="09:00" required>
+          </div>
+          <div style="flex:1;">
+            <label>Fin</label>
+            <input type="time" id="ev-end" value="10:00" required>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="secondary" onclick="closeEventModal()">Annuler</button>
+          <button type="submit" class="primary">Enregistrer</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -78,13 +117,10 @@
     let calendar;
     let currentEvents = [];
     let eventsSha = '';
-
     let currentTasks = [];
     let tasksSha = '';
 
-    function getToken() {
-      return localStorage.getItem('gh_agenda_token');
-    }
+    function getToken() { return localStorage.getItem('gh_agenda_token'); }
 
     function configureToken() {
       const token = prompt('Collez votre jeton GitHub (github_pat_...) :');
@@ -100,18 +136,51 @@
       el.style.color = isError ? '#dc2626' : '#059669';
     }
 
-    function decodeBase64(str) {
-      return decodeURIComponent(escape(atob(str)));
-    }
-    function encodeBase64(str) {
-      return btoa(unescape(encodeURIComponent(str)));
+    function decodeBase64(str) { return decodeURIComponent(escape(atob(str))); }
+    function encodeBase64(str) { return btoa(unescape(encodeURIComponent(str))); }
+
+    // --- GESTION DU FORMULAIRE MOBILE ---
+    function openEventModal(defaultDate = null, defaultStart = '09:00', defaultEnd = '10:00') {
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('ev-title').value = '';
+      document.getElementById('ev-date').value = defaultDate || today;
+      document.getElementById('ev-start').value = defaultStart;
+      document.getElementById('ev-end').value = defaultEnd;
+      document.getElementById('event-modal').classList.add('open');
     }
 
-    // --- CHARGEMENT GLOBAL (AGENDA + TÂCHES) ---
+    function closeEventModal() {
+      document.getElementById('event-modal').classList.remove('open');
+    }
+
+    async function submitNewEvent(e) {
+      e.preventDefault();
+      const title = document.getElementById('ev-title').value.trim();
+      const date = document.getElementById('ev-date').value;
+      const start = document.getElementById('ev-start').value;
+      const end = document.getElementById('ev-end').value;
+
+      if (!title || !date) return;
+
+      const newEvent = {
+        id: Date.now().toString(),
+        title: title,
+        start: `${date}T${start}:00`,
+        end: `${date}T${end}:00`,
+        allDay: false
+      };
+
+      closeEventModal();
+      currentEvents.push(newEvent);
+      calendar.addEvent(newEvent);
+      await saveEventsToGitHub(`Ajout : ${title}`);
+    }
+
+    // --- SYNCHRONISATION GITHUB ---
     async function loadAllFromGitHub() {
       const token = getToken();
       if (!token) {
-        setStatus('Veuillez entrer votre clé GitHub en haut à droite.', true);
+        setStatus('Entrez votre clé GitHub en haut à droite.', true);
         return;
       }
 
@@ -122,7 +191,6 @@
           'Accept': 'application/vnd.github+json'
         };
 
-        // 1. Charger les événements
         const resEvents = await fetch(`${EVENTS_URL}?t=${Date.now()}`, { headers });
         if (!resEvents.ok) throw new Error('Erreur lecture events.json');
         const dataEvents = await resEvents.json();
@@ -131,9 +199,8 @@
         calendar.removeAllEvents();
         calendar.addEventSource(currentEvents);
 
-        // 2. Charger les tâches
         const resTasks = await fetch(`${TASKS_URL}?t=${Date.now()}`, { headers });
-        if (!resTasks.ok) throw new Error('Erreur lecture tasks.json (vérifiez que le fichier existe)');
+        if (!resTasks.ok) throw new Error('Erreur lecture tasks.json');
         const dataTasks = await resTasks.json();
         tasksSha = dataTasks.sha;
         currentTasks = JSON.parse(decodeBase64(dataTasks.content));
@@ -141,12 +208,10 @@
 
         setStatus('Synchronisé avec GitHub');
       } catch (err) {
-        console.error(err);
         setStatus(err.message || 'Erreur de connexion', true);
       }
     }
 
-    // --- SAUVEGARDE ÉVÉNEMENTS ---
     async function saveEventsToGitHub(commitMessage) {
       const token = getToken();
       if (!token) return;
@@ -165,16 +230,18 @@
             sha: eventsSha
           })
         });
-        if (!response.ok) throw new Error('Erreur sauvegarde agenda');
+        if (!response.ok) {
+          throw new Error('Échec écriture (vérifiez que la clé a bien le droit Read and write)');
+        }
         const data = await response.json();
         eventsSha = data.content.sha;
-        setStatus('Sauvegardé !');
+        setStatus('Sauvegardé sur GitHub !');
       } catch (err) {
-        setStatus('Échec sauvegarde. Cliquez sur Actualiser.', true);
+        setStatus(err.message, true);
       }
     }
 
-    // --- GESTION & SAUVEGARDE DES TÂCHES ---
+    // --- LISTE DE TÂCHES ---
     function renderTasks() {
       const listEl = document.getElementById('todo-list');
       listEl.innerHTML = '';
@@ -186,7 +253,7 @@
             <input type="checkbox" ${task.done ? 'checked' : ''} onchange="toggleTask('${task.id}')">
             <span>${escapeHtml(task.text)}</span>
           </label>
-          <button class="delete-task" onclick="deleteTask('${task.id}')" title="Supprimer">×</button>
+          <button class="delete-task" onclick="deleteTask('${task.id}')">×</button>
         `;
         listEl.appendChild(li);
       });
@@ -244,16 +311,16 @@
             sha: tasksSha
           })
         });
-        if (!response.ok) throw new Error('Erreur sauvegarde liste');
+        if (!response.ok) throw new Error('Échec sauvegarde liste (vérifiez les droits de la clé)');
         const data = await response.json();
         tasksSha = data.content.sha;
-        setStatus('Sauvegardé !');
+        setStatus('Sauvegardé sur GitHub !');
       } catch (err) {
-        setStatus('Échec sauvegarde liste. Cliquez sur Actualiser.', true);
+        setStatus(err.message, true);
       }
     }
 
-    // --- INITIALISATION CALENDRIER ---
+    // --- CALENDRIER ---
     document.addEventListener('DOMContentLoaded', () => {
       const calendarEl = document.getElementById('calendar');
       calendar = new FullCalendar.Calendar(calendarEl, {
@@ -261,25 +328,17 @@
         locale: 'fr',
         editable: true,
         selectable: true,
+        selectLongPressDelay: 250, // Appui tactile beaucoup plus réactif sur téléphone
         headerToolbar: {
           left: 'prev,next today',
           center: 'title',
           right: 'dayGridMonth,timeGridWeek,timeGridDay'
         },
-        select: async (info) => {
-          const title = prompt('Titre de l’événement :');
-          if (title) {
-            const newEvent = {
-              id: Date.now().toString(),
-              title: title,
-              start: info.startStr,
-              end: info.endStr,
-              allDay: info.allDay
-            };
-            currentEvents.push(newEvent);
-            calendar.addEvent(newEvent);
-            await saveEventsToGitHub(`Ajout : ${title}`);
-          }
+        select: (info) => {
+          const datePart = info.startStr.split('T')[0];
+          const startPart = info.startStr.includes('T') ? info.startStr.split('T')[1].substring(0, 5) : '09:00';
+          const endPart = info.endStr.includes('T') ? info.endStr.split('T')[1].substring(0, 5) : '10:00';
+          openEventModal(datePart, startPart, endPart);
           calendar.unselect();
         },
         eventDrop: async (info) => {
