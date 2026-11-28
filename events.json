@@ -6218,4 +6218,3 @@
     "allDay": true,
     "color": "#6b7280"
   }
-]J'ai croisé votre grille-horaire sur 9 jours avec l'ensemble du calendrier scolaire 2026-2027 de la Polyvalente Sainte-Thérèse (805 événements générés, incluant le numéro du jour du cycle en bannière chaque matin, vos cours, vos périodes PI, la coordination, les récupérations sur l'heure du dîner, ainsi que toutes les journées pédagogiques et congés).   1. Installer votre horaire dans GitHub (events.json)Téléchargez le fichier events.json ci-dessus (ou ouvrez-le et copiez tout son contenu).Sur votre dépôt GitHub, ouvrez votre fichier events.json, cliquez sur le crayon (Modifier), remplacez l'ancien contenu par le nouveau et cliquez 
